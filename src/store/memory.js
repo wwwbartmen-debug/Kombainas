@@ -47,10 +47,12 @@ export function createMemoryStore({ seedDemo = true } = {}) {
   function seed() {
     orders.clear();
     billing.clear();
-    const demoBilling = getDemoBilling(DEMO_TENANT_ID);
-    billing.set(DEMO_TENANT_ID, { ...demoBilling, createdAt: now(), updatedAt: now() });
-    for (const order of getDemoOrders(DEMO_TENANT_ID)) {
-      putOrder(order);
+    for (const tenantId of [DEMO_TENANT_ID, `${DEMO_TENANT_ID}_preview`]) {
+      const demoBilling = getDemoBilling(tenantId);
+      billing.set(tenantId, { ...demoBilling, createdAt: now(), updatedAt: now() });
+      for (const order of getDemoOrders(tenantId)) {
+        putOrder(order);
+      }
     }
   }
 

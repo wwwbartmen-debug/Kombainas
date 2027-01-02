@@ -153,32 +153,69 @@ describe('orders API', () => {
     assert.ok(invalid.data.details.length > 0);
   });
 
-  it('isolates tenants and deletes orders', async () => {
-    const other = await request(baseUrl, '/api/orders', {
+  it('ignores a spoofed tenant header and deletes orders', async () => {
+    await store.createOrder({
+      tenantId: 'tenant_other_de',
+      orderNumber: 'DE-2026-9001',
+      clientName: 'Other Tenant GmbH',
+      status: 'pending',
+      items: [{ type: 'labor', description: 'Check', quantity: 1, unitPrice: 50, total: 50 }],
+      subtotal: 50,
+      taxRate: 19,
+      taxAmount: 9.5,
+      grandTotal: 59.5,
+      currency: 'EUR',
+    });
+
+    const spoofed = await request(baseUrl, '/api/orders?q=Other Tenant', {
+      tenantId: 'tenant_other_de',
+    });
+    assert.equal(spoofed.status, 200);
+    assert.equal(spoofed.data.orders.length, 0);
+
+    const created = await request(baseUrl, '/api/orders', {
       method: 'POST',
       tenantId: 'tenant_other_de',
       body: {
-        clientName: 'Other Tenant GmbH',
+        clientName: 'Header Spoof GmbH',
         items: [{ type: 'labor', description: 'Check', quantity: 1, unitPrice: 50 }],
       },
     });
-    assert.equal(other.status, 201);
+    assert.equal(created.status, 201);
+    assert.equal(created.data.tenantId, TENANT);
 
-    const demoList = await request(baseUrl, '/api/orders?q=Other Tenant');
-    assert.equal(demoList.data.orders.length, 0);
-
-    const stolen = await request(baseUrl, `/api/orders/${other.data.id}`);
-    assert.equal(stolen.status, 404);
-
-    const deleted = await request(baseUrl, `/api/orders/${other.data.id}`, {
+    const deleted = await request(baseUrl, `/api/orders/${created.data.id}`, {
       method: 'DELETE',
-      tenantId: 'tenant_other_de',
     });
     assert.equal(deleted.status, 204);
 
-    const missing = await request(baseUrl, `/api/orders/${other.data.id}`, {
-      tenantId: 'tenant_other_de',
-    });
+    const missing = await request(baseUrl, `/api/orders/${created.data.id}`);
     assert.equal(missing.status, 404);
+  });
+});
+
+describe('orders API identity', () => {
+  let server;
+  let baseUrl;
+  const previousAppId = process.env.CURSOR_APP_ID;
+
+  before(async () => {
+    process.env.CURSOR_APP_ID = 'app_test_kombainas';
+    const store = createMemoryStore({ seedDemo: true });
+    const app = createApp({ store, defaultTenantId: TENANT });
+    ({ server, baseUrl } = await listen(app));
+  });
+
+  after(async () => {
+    if (previousAppId === undefined) delete process.env.CURSOR_APP_ID;
+    else process.env.CURSOR_APP_ID = previousAppId;
+    await new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  });
+
+  it('rejects API calls when no signed-in viewer is present', async () => {
+    const health = await request(baseUrl, '/api/health');
+    assert.equal(health.status, 401);
+    const page = await fetch(`${baseUrl}/`);
+    assert.equal(page.status, 200);
   });
 });

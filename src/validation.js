@@ -38,6 +38,8 @@ export function validateOrderPayload(payload, { partial = false } = {}) {
   if (!partial || data.items !== undefined) {
     if (!Array.isArray(data.items) || data.items.length === 0) {
       errors.push('items must be a non-empty array');
+    } else if (data.items.length > 50) {
+      errors.push('items cannot contain more than 50 lines');
     } else {
       data.items.forEach((item, index) => {
         if (!item || typeof item !== 'object') {

@@ -68,7 +68,7 @@ Stripe customer and subscription IDs in the seed are placeholders, not live Stri
 
 ## API
 
-All `/api` routes are scoped by the `X-Tenant-Id` header. If the header is omitted, the API defaults to `tenant_demo_de`.
+All `/api` routes require a signed-in viewer. The workshop tenant is bound on the server; a client `X-Tenant-Id` header cannot switch workshops. The local demo uses `tenant_demo_de`.
 
 | Method | Path | Description |
 | --- | --- | --- |

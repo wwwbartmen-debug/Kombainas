@@ -4,7 +4,18 @@ import express from 'express';
 import { DEMO_TENANT_ID, ORDER_STATUSES, TAX_RATE } from './constants.js';
 import { calculateOrderTotals } from './money.js';
 import { serializeBilling, serializeOrder } from './serialize.js';
+import { getIdentity } from '../cursor/identity.js';
 import { normalizeTenantId, validateOrderPayload, ValidationError } from './validation.js';
+
+const MAX_ORDERS_PER_TENANT = 200;
+
+function tenantIdForViewer(identity, baseTenantId) {
+  const base = normalizeTenantId(baseTenantId, DEMO_TENANT_ID);
+  if (identity?.stage === 'preview') {
+    return `${base}_preview`.slice(0, 64);
+  }
+  return base;
+}
 
 // Factory used by tests and by the hosted src/app.js entry.
 
@@ -29,14 +40,18 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
   app.use(express.json({ limit: '1mb' }));
   app.use(express.static(path.join(__dirname, '..', 'public')));
 
-  app.use('/api', (req, res, next) => {
-    try {
-      req.tenantId = normalizeTenantId(req.get('X-Tenant-Id'), defaultTenantId);
+  app.use(
+    '/api',
+    asyncHandler(async (req, res, next) => {
+      const identity = await getIdentity(req);
+      if (!identity.verified) {
+        return res.status(401).json({ error: 'Sign in required' });
+      }
+      req.identity = identity;
+      req.tenantId = tenantIdForViewer(identity, defaultTenantId);
       next();
-    } catch (error) {
-      next(error);
-    }
-  });
+    })
+  );
 
   app.get('/api/health', (req, res) => {
     res.json({
@@ -99,6 +114,10 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
     '/api/orders',
     asyncHandler(async (req, res) => {
       const payload = validateOrderPayload(req.body, { partial: false });
+      const existingOrders = await store.listOrders(req.tenantId);
+      if (existingOrders.length >= MAX_ORDERS_PER_TENANT) {
+        return res.status(429).json({ error: 'Order limit reached for this workshop' });
+      }
       const orderNumber = payload.orderNumber || (await store.nextOrderNumber(req.tenantId));
       const order = applyTotals({
         tenantId: req.tenantId,
