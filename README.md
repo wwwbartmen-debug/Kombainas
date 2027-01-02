@@ -48,7 +48,7 @@ npm run seed
 npm start
 ```
 
-`npm run seed` is idempotent: it upserts tenant billing and the three demo orders for `tenant_demo_de`.
+`npm run seed` is idempotent: it upserts tenant billing and the three demo orders for `tenant_demo_de`. When `MONGODB_URI` is set, the app also runs that same seed on startup and uses MongoDB only.
 
 Development reload:
 

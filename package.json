@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "build": "node --check src/server.js && node --check src/app.js && node --check src/create-app.js && node --check src/store/index.js && node --check cursor/identity.js",
+    "build": "node --check src/server.js && node --check src/app.js && node --check src/create-app.js && node --check src/store/index.js && node --check src/seed.js && node --check cursor/identity.js",
     "seed": "node scripts/seed-demo.mjs",
     "test": "node --test tests/*.test.js"
   },
