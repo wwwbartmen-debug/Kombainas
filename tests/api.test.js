@@ -219,3 +219,22 @@ describe('orders API identity', () => {
     assert.equal(page.status, 200);
   });
 });
+
+describe('dashboard root page', () => {
+  it('still renders when the database store cannot start', async () => {
+    const app = createApp({
+      getStore: async () => {
+        throw new Error('Database unavailable');
+      },
+    });
+    const { server, baseUrl } = await listen(app);
+    try {
+      const page = await fetch(`${baseUrl}/`);
+      assert.equal(page.status, 200);
+      const html = await page.text();
+      assert.match(html, /Kombainas/);
+    } finally {
+      await new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    }
+  });
+});

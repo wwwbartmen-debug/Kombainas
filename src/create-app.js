@@ -30,8 +30,18 @@ function applyTotals(order) {
   return { ...order, ...totals };
 }
 
-export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_ID || DEMO_TENANT_ID } = {}) {
-  if (!store) {
+function redactMongoUri(value) {
+  return String(value || '').replace(/mongodb(\+srv)?:\/\/\S+/gi, '[redacted]');
+}
+
+export function createApp({
+  store,
+  getStore,
+  defaultTenantId = process.env.DEFAULT_TENANT_ID || DEMO_TENANT_ID,
+} = {}) {
+  const resolveStore =
+    typeof getStore === 'function' ? getStore : store ? async () => store : null;
+  if (!resolveStore) {
     throw new Error('createApp requires a store');
   }
 
@@ -49,6 +59,12 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
       }
       req.identity = identity;
       req.tenantId = tenantIdForViewer(identity, defaultTenantId);
+      try {
+        req.store = await resolveStore();
+      } catch (error) {
+        console.error('Store init failed:', redactMongoUri(error?.message || error));
+        return res.status(503).json({ error: 'Database unavailable' });
+      }
       next();
     })
   );
@@ -56,7 +72,7 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
   app.get('/api/health', (req, res) => {
     res.json({
       ok: true,
-      storage: store.kind,
+      storage: req.store.kind,
       tenantId: req.tenantId,
       taxRate: TAX_RATE,
       currency: 'EUR',
@@ -66,7 +82,7 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
   app.get(
     '/api/billing',
     asyncHandler(async (req, res) => {
-      const billing = await store.getBilling(req.tenantId);
+      const billing = await req.store.getBilling(req.tenantId);
       res.json(serializeBilling(billing));
     })
   );
@@ -74,8 +90,8 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
   app.get(
     '/api/stats',
     asyncHandler(async (req, res) => {
-      const stats = await store.getStats(req.tenantId);
-      const billing = await store.getBilling(req.tenantId);
+      const stats = await req.store.getStats(req.tenantId);
+      const billing = await req.store.getBilling(req.tenantId);
       res.json({
         ...stats,
         planKey: billing.planKey,
@@ -94,7 +110,7 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
         ]);
       }
       const q = req.query.q ? String(req.query.q).trim() : undefined;
-      const orders = await store.listOrders(req.tenantId, { q, status });
+      const orders = await req.store.listOrders(req.tenantId, { q, status });
       res.json({ orders: orders.map(serializeOrder) });
     })
   );
@@ -102,7 +118,7 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
   app.get(
     '/api/orders/:id',
     asyncHandler(async (req, res) => {
-      const order = await store.getOrder(req.tenantId, req.params.id);
+      const order = await req.store.getOrder(req.tenantId, req.params.id);
       if (!order) {
         return res.status(404).json({ error: 'Order not found' });
       }
@@ -114,11 +130,11 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
     '/api/orders',
     asyncHandler(async (req, res) => {
       const payload = validateOrderPayload(req.body, { partial: false });
-      const existingOrders = await store.listOrders(req.tenantId);
+      const existingOrders = await req.store.listOrders(req.tenantId);
       if (existingOrders.length >= MAX_ORDERS_PER_TENANT) {
         return res.status(429).json({ error: 'Order limit reached for this workshop' });
       }
-      const orderNumber = payload.orderNumber || (await store.nextOrderNumber(req.tenantId));
+      const orderNumber = payload.orderNumber || (await req.store.nextOrderNumber(req.tenantId));
       const order = applyTotals({
         tenantId: req.tenantId,
         orderNumber,
@@ -131,7 +147,7 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
         status: payload.status || 'pending',
         items: payload.items,
       });
-      const created = await store.createOrder(order);
+      const created = await req.store.createOrder(order);
       res.status(201).json(serializeOrder(created));
     })
   );
@@ -151,7 +167,7 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
   );
 
   async function updateOrder(req, res, { partial }) {
-    const existing = await store.getOrder(req.tenantId, req.params.id);
+    const existing = await req.store.getOrder(req.tenantId, req.params.id);
     if (!existing) {
       return res.status(404).json({ error: 'Order not found' });
     }
@@ -174,7 +190,7 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
     }
 
     const next = applyTotals(merged);
-    const updated = await store.updateOrder(req.tenantId, req.params.id, next);
+    const updated = await req.store.updateOrder(req.tenantId, req.params.id, next);
     if (!updated) {
       return res.status(404).json({ error: 'Order not found' });
     }
@@ -184,7 +200,7 @@ export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_
   app.delete(
     '/api/orders/:id',
     asyncHandler(async (req, res) => {
-      const deleted = await store.deleteOrder(req.tenantId, req.params.id);
+      const deleted = await req.store.deleteOrder(req.tenantId, req.params.id);
       if (!deleted) {
         return res.status(404).json({ error: 'Order not found' });
       }
