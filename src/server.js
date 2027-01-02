@@ -1,6 +1,11 @@
 import 'dotenv/config';
 import { pathToFileURL } from 'node:url';
+import express from 'express';
 import app from './app.js';
+
+if (typeof express !== 'function') {
+  throw new Error('Express failed to load');
+}
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
