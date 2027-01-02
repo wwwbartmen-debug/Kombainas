@@ -1,18 +1,28 @@
 import 'dotenv/config';
+import { pathToFileURL } from 'node:url';
 import { createApp } from './app.js';
 import { createStore } from './store/index.js';
 
 const port = Number(process.env.PORT) || 3000;
+const host = process.env.HOST || '0.0.0.0';
+
+export async function createProductionApp() {
+  const store = await createStore();
+  return createApp({ store });
+}
 
 async function main() {
-  const store = await createStore();
-  const app = createApp({ store });
-  app.listen(port, () => {
-    console.log(`Kombainas workshop dashboard listening on http://localhost:${port}`);
+  const app = await createProductionApp();
+  app.listen(port, host, () => {
+    console.log(`Kombainas workshop dashboard listening on http://${host}:${port}`);
   });
 }
 
-main().catch((error) => {
-  console.error('Failed to start Kombainas:', error);
-  process.exit(1);
-});
+const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isDirectRun) {
+  main().catch((error) => {
+    console.error('Failed to start Kombainas:', error);
+    process.exit(1);
+  });
+}

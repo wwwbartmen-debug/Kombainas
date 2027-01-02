@@ -36,6 +36,8 @@ npm start
 
 Open [http://localhost:3000](http://localhost:3000). Startup logs will say that the in-memory demo store is in use.
 
+The production start command is `npm start`. The server reads `PORT` from the environment and binds `0.0.0.0`. On a hosted demo without `MONGODB_URI`, orders live in memory and reset when the process restarts.
+
 ### Run with MongoDB
 
 ```bash

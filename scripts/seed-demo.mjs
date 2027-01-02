@@ -6,7 +6,7 @@ import { getDemoBilling, getDemoOrders } from '../src/demo-data.js';
 import { Order, TenantBilling } from '../src/models.js';
 
 async function main() {
-  const uri = process.env.MONGODB_URI;
+  const uri = process.env.MONGODB_URI?.trim();
   if (!uri) {
     throw new Error('Missing MONGODB_URI environment variable');
   }

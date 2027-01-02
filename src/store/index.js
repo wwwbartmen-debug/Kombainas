@@ -4,8 +4,9 @@ import { createMemoryStore } from './memory.js';
 import { createMongoStore } from './mongo.js';
 
 export async function createStore({ mongoUri = process.env.MONGODB_URI } = {}) {
-  if (mongoUri) {
-    await mongoose.connect(mongoUri);
+  const uri = typeof mongoUri === 'string' ? mongoUri.trim() : '';
+  if (uri) {
+    await mongoose.connect(uri);
     await Order.createIndexes();
     console.log('Storage: MongoDB');
     return createMongoStore();
