@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kombainas · Workshop Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">K</span>
+          <div>
+            <p class="brand-kicker">German workshop SaaS</p>
+            <h1>Kombainas</h1>
+          </div>
+        </div>
+        <div class="topbar-meta">
+          <div class="tenant-chip">
+            <span class="muted">Tenant</span>
+            <strong id="tenant-label">tenant_demo_de</strong>
+          </div>
+          <div class="plan-badge" id="plan-badge">Plan · —</div>
+        </div>
+      </header>
+
+      <main>
+        <section class="kpi-grid" id="kpi-grid" aria-label="Workshop KPIs">
+          <article class="kpi-card">
+            <p>Open jobs</p>
+            <strong id="kpi-open">—</strong>
+            <span>Pending + in progress</span>
+          </article>
+          <article class="kpi-card">
+            <p>Completed</p>
+            <strong id="kpi-completed">—</strong>
+            <span>Ready to invoice</span>
+          </article>
+          <article class="kpi-card">
+            <p>Invoiced</p>
+            <strong id="kpi-invoiced">—</strong>
+            <span>Closed commercial jobs</span>
+          </article>
+          <article class="kpi-card accent">
+            <p>Workshop value</p>
+            <strong id="kpi-value">—</strong>
+            <span>EUR grand totals, excl. cancelled</span>
+          </article>
+        </section>
+
+        <section class="status-strip" id="status-strip" aria-label="Orders by status"></section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Work orders</h2>
+              <p class="muted">Search by order number, client, plate, VIN, make or model.</p>
+            </div>
+            <button class="btn primary" id="new-order-btn" type="button">New work order</button>
+          </div>
+
+          <div class="toolbar">
+            <label class="search-field">
+              <span class="sr-only">Search orders</span>
+              <input id="search-input" type="search" placeholder="Search DE-2026-1001, Weber, B-KW 4021…" />
+            </label>
+            <label>
+              <span class="sr-only">Filter by status</span>
+              <select id="status-filter">
+                <option value="">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="in_progress">In progress</option>
+                <option value="completed">Completed</option>
+                <option value="invoiced">Invoiced</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="order-cards" id="orders-cards"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Client</th>
+                  <th>Vehicle</th>
+                  <th>Status</th>
+                  <th class="num">Grand total</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="orders-body">
+                <tr>
+                  <td colspan="6" class="empty">Loading work orders…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+    <aside class="drawer hidden" id="order-drawer" aria-hidden="true">
+      <form id="order-form">
+        <div class="drawer-head">
+          <div>
+            <p class="muted" id="drawer-kicker">New work order</p>
+            <h2 id="drawer-title">Create order</h2>
+          </div>
+          <button class="icon-btn" type="button" id="close-drawer" aria-label="Close">×</button>
+        </div>
+
+        <div class="drawer-body">
+          <div class="form-grid">
+            <label>
+              Order number
+              <input name="orderNumber" id="field-orderNumber" placeholder="Auto-generated if empty" />
+            </label>
+            <label>
+              Status
+              <select name="status" id="field-status">
+                <option value="pending">Pending</option>
+                <option value="in_progress">In progress</option>
+                <option value="completed">Completed</option>
+                <option value="invoiced">Invoiced</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </label>
+            <label>
+              Client name
+              <input name="clientName" id="field-clientName" required />
+            </label>
+            <label>
+              Phone
+              <input name="clientPhone" id="field-clientPhone" />
+            </label>
+            <label>
+              Make
+              <input name="vehicleMake" id="field-vehicleMake" />
+            </label>
+            <label>
+              Model
+              <input name="vehicleModel" id="field-vehicleModel" />
+            </label>
+            <label>
+              License plate
+              <input name="licensePlate" id="field-licensePlate" />
+            </label>
+            <label>
+              VIN
+              <input name="vehicleVin" id="field-vehicleVin" />
+            </label>
+          </div>
+
+          <div class="items-head">
+            <h3>Line items</h3>
+            <div class="item-actions">
+              <button class="btn ghost" type="button" id="add-labor">Add labor</button>
+              <button class="btn ghost" type="button" id="add-part">Add part</button>
+            </div>
+          </div>
+          <div id="items-list" class="items-list"></div>
+
+          <div class="totals-card">
+            <div><span>Subtotal</span><strong id="preview-subtotal">€0.00</strong></div>
+            <div><span>MwSt. 19%</span><strong id="preview-tax">€0.00</strong></div>
+            <div class="grand"><span>Grand total</span><strong id="preview-grand">€0.00</strong></div>
+          </div>
+          <p class="form-error hidden" id="form-error"></p>
+        </div>
+
+        <div class="drawer-foot">
+          <button class="btn ghost" type="button" id="print-order-btn">Print summary</button>
+          <div class="spacer"></div>
+          <button class="btn ghost" type="button" id="cancel-drawer">Cancel</button>
+          <button class="btn primary" type="submit" id="save-order-btn">Save order</button>
+        </div>
+      </form>
+    </aside>
+
+    <section class="invoice-sheet hidden" id="invoice-sheet" aria-hidden="true">
+      <div class="invoice-toolbar no-print">
+        <button class="btn ghost" type="button" id="close-invoice">Back to dashboard</button>
+        <button class="btn primary" type="button" id="print-invoice">Print</button>
+      </div>
+      <article class="invoice-page" id="invoice-page"></article>
+    </section>
+
+    <div class="toast hidden" id="toast" role="status"></div>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
