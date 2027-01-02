@@ -1,0 +1,198 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { DEMO_TENANT_ID, ORDER_STATUSES, TAX_RATE } from './constants.js';
+import { calculateOrderTotals } from './money.js';
+import { serializeBilling, serializeOrder } from './serialize.js';
+import { normalizeTenantId, validateOrderPayload, ValidationError } from './validation.js';
+
+// Factory used by tests and by the hosted src/app.js entry.
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+function applyTotals(order) {
+  const totals = calculateOrderTotals(order.items, TAX_RATE);
+  return { ...order, ...totals };
+}
+
+export function createApp({ store, defaultTenantId = process.env.DEFAULT_TENANT_ID || DEMO_TENANT_ID } = {}) {
+  if (!store) {
+    throw new Error('createApp requires a store');
+  }
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.static(path.join(__dirname, '..', 'public')));
+
+  app.use('/api', (req, res, next) => {
+    try {
+      req.tenantId = normalizeTenantId(req.get('X-Tenant-Id'), defaultTenantId);
+      next();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/health', (req, res) => {
+    res.json({
+      ok: true,
+      storage: store.kind,
+      tenantId: req.tenantId,
+      taxRate: TAX_RATE,
+      currency: 'EUR',
+    });
+  });
+
+  app.get(
+    '/api/billing',
+    asyncHandler(async (req, res) => {
+      const billing = await store.getBilling(req.tenantId);
+      res.json(serializeBilling(billing));
+    })
+  );
+
+  app.get(
+    '/api/stats',
+    asyncHandler(async (req, res) => {
+      const stats = await store.getStats(req.tenantId);
+      const billing = await store.getBilling(req.tenantId);
+      res.json({
+        ...stats,
+        planKey: billing.planKey,
+        subscriptionStatus: billing.subscriptionStatus,
+      });
+    })
+  );
+
+  app.get(
+    '/api/orders',
+    asyncHandler(async (req, res) => {
+      const status = req.query.status ? String(req.query.status) : undefined;
+      if (status && !ORDER_STATUSES.includes(status)) {
+        throw new ValidationError('Invalid status filter', [
+          `status must be one of: ${ORDER_STATUSES.join(', ')}`,
+        ]);
+      }
+      const q = req.query.q ? String(req.query.q).trim() : undefined;
+      const orders = await store.listOrders(req.tenantId, { q, status });
+      res.json({ orders: orders.map(serializeOrder) });
+    })
+  );
+
+  app.get(
+    '/api/orders/:id',
+    asyncHandler(async (req, res) => {
+      const order = await store.getOrder(req.tenantId, req.params.id);
+      if (!order) {
+        return res.status(404).json({ error: 'Order not found' });
+      }
+      res.json(serializeOrder(order));
+    })
+  );
+
+  app.post(
+    '/api/orders',
+    asyncHandler(async (req, res) => {
+      const payload = validateOrderPayload(req.body, { partial: false });
+      const orderNumber = payload.orderNumber || (await store.nextOrderNumber(req.tenantId));
+      const order = applyTotals({
+        tenantId: req.tenantId,
+        orderNumber,
+        clientName: payload.clientName,
+        clientPhone: payload.clientPhone,
+        vehicleVin: payload.vehicleVin,
+        vehicleMake: payload.vehicleMake,
+        vehicleModel: payload.vehicleModel,
+        licensePlate: payload.licensePlate,
+        status: payload.status || 'pending',
+        items: payload.items,
+      });
+      const created = await store.createOrder(order);
+      res.status(201).json(serializeOrder(created));
+    })
+  );
+
+  app.put(
+    '/api/orders/:id',
+    asyncHandler(async (req, res) => {
+      await updateOrder(req, res, { partial: false });
+    })
+  );
+
+  app.patch(
+    '/api/orders/:id',
+    asyncHandler(async (req, res) => {
+      await updateOrder(req, res, { partial: true });
+    })
+  );
+
+  async function updateOrder(req, res, { partial }) {
+    const existing = await store.getOrder(req.tenantId, req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    const payload = validateOrderPayload(req.body, { partial });
+    const merged = {
+      orderNumber: payload.orderNumber ?? existing.orderNumber,
+      clientName: payload.clientName ?? existing.clientName,
+      clientPhone: payload.clientPhone !== undefined ? payload.clientPhone : existing.clientPhone,
+      vehicleVin: payload.vehicleVin !== undefined ? payload.vehicleVin : existing.vehicleVin,
+      vehicleMake: payload.vehicleMake !== undefined ? payload.vehicleMake : existing.vehicleMake,
+      vehicleModel: payload.vehicleModel !== undefined ? payload.vehicleModel : existing.vehicleModel,
+      licensePlate: payload.licensePlate !== undefined ? payload.licensePlate : existing.licensePlate,
+      status: payload.status ?? existing.status,
+      items: payload.items ?? existing.items,
+    };
+
+    if (!partial) {
+      validateOrderPayload(merged, { partial: false });
+    }
+
+    const next = applyTotals(merged);
+    const updated = await store.updateOrder(req.tenantId, req.params.id, next);
+    if (!updated) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+    res.json(serializeOrder(updated));
+  }
+
+  app.delete(
+    '/api/orders/:id',
+    asyncHandler(async (req, res) => {
+      const deleted = await store.deleteOrder(req.tenantId, req.params.id);
+      if (!deleted) {
+        return res.status(404).json({ error: 'Order not found' });
+      }
+      res.status(204).end();
+    })
+  );
+
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'Not found' });
+  });
+
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+  });
+
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    const status = error.status || 500;
+    const body = {
+      error: error.message || 'Internal server error',
+    };
+    if (error.details) body.details = error.details;
+    if (status >= 500) {
+      console.error(error);
+    }
+    res.status(status).json(body);
+  });
+
+  return app;
+}
